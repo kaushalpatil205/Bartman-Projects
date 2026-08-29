@@ -1,0 +1,49 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: trackpoint-postgres
+  namespace: trackpoint
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: trackpoint-postgres
+  template:
+    metadata:
+      labels:
+        app: trackpoint-postgres
+    spec:
+      containers:
+      - name: postgres
+        image: postgres:15
+        ports:
+        - containerPort: 5432
+        env:
+        - name: POSTGRES_DB
+          valueFrom:
+            configMapKeyRef:
+              name: trackpoint-db-config
+              key: DB_NAME
+        - name: POSTGRES_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: trackpoint-db-secret
+              key: DB_PASSWORD
+        volumeMounts:
+        - name: pg-data
+          mountPath: /var/lib/postgresql/data
+      volumes:
+      - name: pg-data
+        emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: trackpoint-postgres
+  namespace: trackpoint
+spec:
+  selector:
+    app: trackpoint-postgres
+  ports:
+  - port: 5432
+    targetPort: 5432

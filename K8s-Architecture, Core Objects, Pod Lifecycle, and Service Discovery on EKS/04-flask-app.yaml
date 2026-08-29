@@ -1,0 +1,90 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: trackpoint-flask
+  namespace: trackpoint
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: trackpoint-flask
+  template:
+    metadata:
+      labels:
+        app: trackpoint-flask
+    spec:
+      terminationGracePeriodSeconds: 30
+      initContainers:
+      - name: wait-for-postgres
+        image: busybox:1.36
+        command:
+        - sh
+        - -c
+        - >
+          until nslookup trackpoint-postgres.trackpoint.svc.cluster.local &&
+          nc -z trackpoint-postgres 5432; do
+            echo "waiting for postgres DNS and port...";
+            sleep 2;
+          done
+      containers:
+      - name: flask
+        image: northfield-dana/appk8stutorial:1.0
+        ports:
+        - containerPort: 5000
+        envFrom:
+        - configMapRef:
+            name: trackpoint-db-config
+        env:
+        - name: DB_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: trackpoint-db-secret
+              key: DB_PASSWORD
+        volumeMounts:
+        - name: app-logs
+          mountPath: /var/log/trackpoint
+        readinessProbe:
+          httpGet:
+            path: /health
+            port: 5000
+          initialDelaySeconds: 5
+          periodSeconds: 10
+        livenessProbe:
+          httpGet:
+            path: /health
+            port: 5000
+          initialDelaySeconds: 15
+          periodSeconds: 20
+          failureThreshold: 3
+        startupProbe:
+          httpGet:
+            path: /health
+            port: 5000
+          failureThreshold: 30
+          periodSeconds: 2
+        lifecycle:
+          preStop:
+            exec:
+              command: ["sh", "-c", "sleep 5"]
+      - name: log-shipper
+        image: busybox:1.36
+        command: ["sh", "-c", "tail -F /var/log/trackpoint/access.log"]
+        volumeMounts:
+        - name: app-logs
+          mountPath: /var/log/trackpoint
+      volumes:
+      - name: app-logs
+        emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: trackpoint-flask
+  namespace: trackpoint
+spec:
+  type: ClusterIP
+  selector:
+    app: trackpoint-flask
+  ports:
+  - port: 80
+    targetPort: 5000
